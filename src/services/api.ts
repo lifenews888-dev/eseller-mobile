@@ -421,6 +421,12 @@ export const OrderAPI = {
   /** Худалдан авагч хүлээн авснаа баталгаажуулна → дундын данснаас дэлгүүрт шилжинэ */
   confirmReceipt: (id: string) => post(`/orders/${pathSegment(id)}/confirm`),
 
+  /** Шууд төлбөр: дэлгүүрийн данс/QR, дүн, гүйлгээний утга, төлөв (захиалагч эсвэл дэлгүүр) */
+  paymentInfo: (id: string) => get(`/orders/${pathSegment(id)}/payment`),
+  /** buyer_paid — "шилжүүлсэн"; confirm_received / not_received — дэлгүүр */
+  paymentAction: (id: string, action: 'buyer_paid' | 'confirm_received' | 'not_received') =>
+    post(`/orders/${pathSegment(id)}/payment`, { action }),
+
   // Seller
   sellerOrders: (status?: string) =>
     get('/orders', status ? { status } : undefined),
@@ -432,4 +438,34 @@ export const OrderAPI = {
   myDeliveries: () => get('/driver/orders', { type: 'mine' }),
   accept: (id: string) => post(`/driver/orders/${pathSegment(id)}/accept`),
   deliver: (id: string) => post(`/driver/orders/${pathSegment(id)}/deliver`),
+};
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// Шууд төлбөр (дэлгүүрийн өөрийн данс / QPay QR) — мөнгө eseller-ээр дамжихгүй
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+export interface ShopPaymentInfo {
+  bankName?: string | null;
+  accountNumber?: string | null;
+  accountHolder?: string | null;
+  qpayQrUrl?: string | null;
+  note?: string | null;
+  taxId?: string | null;
+  vatPayer?: boolean | null;
+}
+
+export const ShopPaymentAPI = {
+  /** Сагсны дэлгүүр шууд төлбөр хүлээн авах эсэх */
+  options: (productId: string) => get('/checkout/payment-options', { productId }),
+  /** Өөрийн дэлгүүрийн тохиргоо */
+  getMine: () => get('/store/payment-info'),
+  saveMine: (data: ShopPaymentInfo) => put('/store/payment-info', data),
+};
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// Verify.MN — хэрэглэгч 144773 руу SMS илгээж утсаа баталгаажуулна
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+export const PhoneVerifyAPI = {
+  start: (phone: string, purpose: 'register' | 'link') => post('/verify/start', { phone, purpose }),
+  status: (id: string) => get('/verify/status', { id }),
+  complete: (id: string) => post('/verify/complete', { id }),
 };

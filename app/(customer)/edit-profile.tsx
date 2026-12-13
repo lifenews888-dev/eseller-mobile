@@ -3,31 +3,66 @@ import { ActivityIndicator, Alert, Image, StyleSheet, Text, TextInput, Touchable
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Stack } from 'expo-router';
-import { useMutation } from '@tanstack/react-query';
-import { put } from '../../src/services/api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { get, post, put } from '../../src/services/api';
 import { uploadImage } from '../../src/lib/uploadImage';
 import { useAuth } from '../../src/store/auth';
 import { C, F, R, UI } from '../../src/shared/design';
 import { AppButton, AppCard, AppHeader, AppScreen, AppTopBar } from '../../src/shared/ui/AppUI';
 import { RequireAuthScreen } from '../../src/shared/ui/RequireAuthScreen';
+import { PhoneVerifyCard } from '../../src/components/PhoneVerifyCard';
 
 export default function EditProfileScreen() {
   const { user } = useAuth();
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [avatar, setAvatar] = useState(user?.avatar || '');
+  // Verify.MN: утсыг зөвхөн баталгаажуулалтаар (144773 руу SMS) солино
+  const [verifyPhone, setVerifyPhone] = useState<string | null>(null);
+  const qc = useQueryClient();
+  const { data: settings } = useQuery<any>({
+    queryKey: ['user-settings'],
+    queryFn: () => get('/user/settings'),
+    enabled: !!user,
+  });
+  const verifyEnabled = !!settings?.phoneVerifyEnabled;
+  const savedPhone: string = settings?.phone ?? user?.phone ?? '';
+  const phoneVerified = !!settings?.phoneVerifiedAt && phone.trim() === savedPhone;
+
+  const finishVerify = async (verificationId: string) => {
+    try {
+      const res: any = await post('/verify/complete', { id: verificationId });
+      const current = useAuth.getState().user;
+      if (current && res?.phone) useAuth.setState({ user: { ...current, phone: res.phone } });
+      if (res?.phone) setPhone(res.phone);
+      qc.invalidateQueries({ queryKey: ['user-settings'] });
+      Alert.alert('Амжилттай', 'Утасны дугаар баталгаажлаа.');
+    } catch (e: any) {
+      Alert.alert('Алдаа', e?.message || 'Утас холбоход алдаа гарлаа.');
+    } finally {
+      setVerifyPhone(null);
+    }
+  };
 
   const saveMut = useMutation({
     mutationFn: async (data: { name: string; phone: string }) => {
       let avatarUrl = avatar || undefined;
       if (avatarUrl && !/^https?:\/\//i.test(avatarUrl)) avatarUrl = await uploadImage(avatarUrl);
-      await put('/user/settings', { ...data, ...(avatarUrl ? { avatar: avatarUrl } : {}) });
-      return { ...data, avatar: avatarUrl };
+      const res: any = await put('/user/settings', { ...data, ...(avatarUrl ? { avatar: avatarUrl } : {}) });
+      const needsVerify = !!res?.phoneNeedsVerification;
+      // Баталгаажуулалт шаардлагатай бол утас хадгалагдаагүй — хуучин утсыг үлдээнэ
+      return { name: data.name, ...(needsVerify ? {} : { phone: data.phone }), avatar: avatarUrl, needsVerify, newPhone: data.phone };
     },
     onSuccess: (saved) => {
       const current = useAuth.getState().user;
-      if (current) useAuth.setState({ user: { ...current, ...saved } });
+      const { needsVerify, newPhone, ...patch } = saved;
+      if (current) useAuth.setState({ user: { ...current, ...patch } });
       if (saved.avatar) setAvatar(saved.avatar);
+      if (needsVerify) {
+        setVerifyPhone(newPhone);
+        Alert.alert('Утсаа баталгаажуулна уу', 'Нэр, зураг хадгалагдлаа. Шинэ утасны дугаараа SMS-ээр баталгаажуулна уу.');
+        return;
+      }
       Alert.alert('Амжилттай', 'Профайл хадгалагдлаа.');
     },
     onError: (error: any) => Alert.alert('Алдаа', error?.message || 'Профайл хадгалж чадсангүй.'),
@@ -91,7 +126,21 @@ export default function EditProfileScreen() {
 
       <AppCard style={styles.formCard}>
         <Field label="Нэр" icon="person-outline" value={name} onChangeText={setName} placeholder="Таны нэр" />
-        <Field label="Утас" icon="call-outline" value={phone} onChangeText={setPhone} placeholder="Утасны дугаар" keyboardType="phone-pad" />
+        <Field label="Утас" icon="call-outline" value={phone} onChangeText={(v) => { setPhone(v); setVerifyPhone(null); }} placeholder="Утасны дугаар" keyboardType="phone-pad" />
+        {verifyEnabled && phoneVerified ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: -R.xs }}>
+            <Ionicons name="shield-checkmark" size={14} color={C.success} />
+            <Text style={{ ...F.tiny, color: C.success, fontWeight: '900' }}>Баталгаажсан дугаар</Text>
+          </View>
+        ) : null}
+        {verifyEnabled && !phoneVerified && phone.trim() && !verifyPhone ? (
+          <AppButton
+            label="Утсаа баталгаажуулах"
+            icon="shield-checkmark-outline"
+            variant="ghost"
+            onPress={() => setVerifyPhone(phone.trim())}
+          />
+        ) : null}
 
         <Text style={styles.label}>Имэйл</Text>
         <View style={styles.readonlyField}>
@@ -99,6 +148,10 @@ export default function EditProfileScreen() {
           <Text style={styles.readonlyText}>{user?.email || '-'}</Text>
         </View>
       </AppCard>
+
+      {verifyPhone ? (
+        <PhoneVerifyCard phone={verifyPhone} purpose="link" onVerified={finishVerify} onCancel={() => setVerifyPhone(null)} />
+      ) : null}
 
       <AppButton
         label={saveMut.isPending ? 'Хадгалж байна' : 'Хадгалах'}

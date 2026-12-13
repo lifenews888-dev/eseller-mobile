@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { get, put } from '../../src/services/api';
 import { LogoutButton } from '../../src/components/LogoutButton';
+import { ShopPaymentSettingsCard } from '../../src/components/ShopPaymentSettingsCard';
 import { C, F, R, UI } from '../../src/shared/design';
 import { AppButton, AppCard, AppHeader, AppScreen, AppTopBar } from '../../src/shared/ui/AppUI';
 
@@ -121,6 +122,9 @@ export default function OwnerSettings() {
           style={{ backgroundColor: C.store, borderColor: C.store, marginTop: R.sm }}
         />
       </AppCard>
+
+      {/* Худалдан авагчаас шууд төлбөр авах — тусдаа хадгалагдана */}
+      <ShopPaymentSettingsCard />
 
       <LogoutButton />
     </AppScreen>

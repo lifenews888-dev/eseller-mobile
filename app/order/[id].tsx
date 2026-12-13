@@ -6,6 +6,7 @@ import { OrderAPI } from '../../src/services/api';
 import { C, F, R, UI } from '../../src/shared/design';
 import { encodeRouteParam, normalizeRouteParam, safeDecodeRouteParam } from '../../src/shared/routeParams';
 import { AppButton, AppCard, AppHeader, AppScreen, AppTopBar, useAppLayoutMetrics } from '../../src/shared/ui/AppUI';
+import { DirectPaymentCard } from '../../src/components/DirectPaymentCard';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -195,6 +196,8 @@ export default function OrderDetailScreen() {
           icon="receipt-outline"
           accent={C.brand}
         />
+
+        {order.paymentMethod === 'direct' && rawStatus === 'pending' ? <DirectPaymentCard orderId={orderKey} /> : null}
 
         <AppCard style={styles.statusCard}>
         <View style={styles.sectionHeader}>

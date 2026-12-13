@@ -13,17 +13,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
-import { get, patch } from '../../src/services/api';
+import { get, patch, OrderAPI } from '../../src/services/api';
 import { encodeApiPathSegment } from '../../src/shared/apiPath';
 import { C, F, R, UI } from '../../src/shared/design';
 import { normalizeRouteParam } from '../../src/shared/routeParams';
 import { AppCard, AppHeader, AppTopBar, useAppLayoutMetrics } from '../../src/shared/ui/AppUI';
 
-type OrderStatusFilter = '' | 'confirmed' | 'preparing' | 'ready' | 'handed_to_driver' | 'delivered';
+type OrderStatusFilter = '' | 'pending' | 'confirmed' | 'preparing' | 'ready' | 'handed_to_driver' | 'delivered';
 type IconName = keyof typeof Ionicons.glyphMap;
 
 const TABS: Array<{ key: OrderStatusFilter; label: string }> = [
   { key: '', label: 'Бүгд' },
+  { key: 'pending', label: 'Төлбөр хүлээж' },
   { key: 'confirmed', label: 'Шинэ' },
   { key: 'preparing', label: 'Бэлтгэж' },
   { key: 'ready', label: 'Бэлэн' },
@@ -89,6 +90,23 @@ export default function OwnerOrdersScreen() {
     onError: (e: any) => Alert.alert('Алдаа', e?.message || 'Статус шинэчилж чадсангүй.'),
   });
 
+  // Шууд төлбөр: дэлгүүр дансаа шалгаад "хүлээн авлаа" / "ирээгүй" гэж тэмдэглэнэ
+  const paymentAction = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: 'confirm_received' | 'not_received' }) =>
+      OrderAPI.paymentAction(id, action),
+    onSuccess: (_res, vars) => {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      qc.invalidateQueries({ queryKey: ['seller-orders'] });
+      Alert.alert(
+        'Амжилттай',
+        vars.action === 'confirm_received'
+          ? 'Төлбөр баталгаажлаа — захиалга "Шинэ" хэсэгт шилжлээ.'
+          : 'Худалдан авагчид "төлбөр ирээгүй" гэж мэдэгдлээ.',
+      );
+    },
+    onError: (e: any) => Alert.alert('Алдаа', e?.message || 'Үйлдэл амжилтгүй боллоо.'),
+  });
+
   const orders: any[] = data?.data?.orders || data?.orders || [];
 
   return (
@@ -149,6 +167,17 @@ export default function OwnerOrdersScreen() {
             <OrderCard
               order={item}
               pending={updateStatus.isPending}
+              paymentPending={paymentAction.isPending}
+              onPayment={(id, action) => {
+                if (action === 'not_received') {
+                  paymentAction.mutate({ id, action });
+                  return;
+                }
+                Alert.alert('Төлбөр хүлээн авсан уу?', 'Таны дансанд мөнгө орсныг шалгасан бол баталгаажуулна уу.', [
+                  { text: 'Болих', style: 'cancel' },
+                  { text: 'Хүлээн авсан', onPress: () => paymentAction.mutate({ id, action }) },
+                ]);
+              }}
               onNext={(id, next) => {
                 Alert.alert('Статус өөрчлөх', `"${next.label}" болгох уу?`, [
                   { text: 'Болих', style: 'cancel' },
@@ -166,14 +195,19 @@ export default function OwnerOrdersScreen() {
 function OrderCard({
   order,
   pending,
+  paymentPending,
+  onPayment,
   onNext,
 }: {
   order: any;
   pending: boolean;
+  paymentPending: boolean;
+  onPayment: (id: string, action: 'confirm_received' | 'not_received') => void;
   onNext: (id: string, next: { label: string; next: string; icon: IconName }) => void;
 }) {
   const id = String(order.id || order._id || '');
   const next = NEXT_STATUS[order.status];
+  const awaitingDirect = order.paymentMethod === 'direct' && order.status === 'pending' && !order.paymentConfirmedAt;
   const buyer = order.buyer;
   const items: any[] = Array.isArray(order.items) ? order.items : [];
 
@@ -210,6 +244,41 @@ function OrderCard({
           <Text style={styles.moreItems}>+{items.length - 2} бараа...</Text>
         ) : null}
       </View>
+
+      {awaitingDirect ? (
+        <View style={styles.payBox}>
+          <View style={styles.buyerRow}>
+            <Ionicons name={order.buyerPaidAt ? 'cash-outline' : 'time-outline'} size={14} color={order.buyerPaidAt ? C.primary : C.textMuted} />
+            <Text style={styles.payText}>
+              {order.buyerPaidAt
+                ? 'Худалдан авагч таны дансанд шилжүүлсэн гэж мэдэгдсэн'
+                : 'Худалдан авагч төлбөрөө хараахан шилжүүлээгүй'}
+            </Text>
+          </View>
+          <Text style={styles.payRef}>Гүйлгээний утга: {order.orderNumber || id.slice(-6).toUpperCase()}</Text>
+          <View style={{ flexDirection: 'row', gap: R.xs }}>
+            <TouchableOpacity
+              activeOpacity={0.86}
+              disabled={paymentPending}
+              onPress={() => onPayment(id, 'confirm_received')}
+              style={[styles.actionBtn, { flex: 1, backgroundColor: C.success }, paymentPending && styles.actionBtnDisabled]}
+            >
+              <Ionicons name="checkmark-circle-outline" size={16} color={C.bgCard} />
+              <Text style={styles.actionBtnText}>Төлбөр хүлээн авлаа</Text>
+            </TouchableOpacity>
+            {order.buyerPaidAt ? (
+              <TouchableOpacity
+                activeOpacity={0.86}
+                disabled={paymentPending}
+                onPress={() => onPayment(id, 'not_received')}
+                style={[styles.ghostBtn, paymentPending && styles.actionBtnDisabled]}
+              >
+                <Text style={styles.ghostBtnText}>Ирээгүй</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
 
       {next ? (
         <TouchableOpacity
@@ -285,4 +354,18 @@ const styles = StyleSheet.create({
   },
   actionBtnDisabled: { opacity: 0.72 },
   actionBtnText: { ...F.small, color: C.bgCard, fontWeight: '900' },
+  payBox: { gap: R.xs, marginTop: R.sm, padding: R.sm, borderRadius: UI.controlRadius, backgroundColor: C.bgSection },
+  payText: { flex: 1, ...F.tiny, color: C.text, fontWeight: '800' },
+  payRef: { ...F.tiny, color: C.textSub },
+  ghostBtn: {
+    minHeight: 42,
+    marginTop: R.sm,
+    paddingHorizontal: R.md,
+    borderRadius: UI.controlRadius,
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ghostBtnText: { ...F.small, color: C.textSub, fontWeight: '900' },
 });

@@ -12,6 +12,7 @@ const METHOD_LABEL: Record<string, string> = {
   card: 'Карт',
   cash: 'Бэлэн',
   wallet: 'Хэтэвч',
+  direct: 'Дэлгүүрт шууд',
 };
 
 export default function ReceiptScreen() {
