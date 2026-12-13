@@ -12,8 +12,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { post } from '../src/services/api';
+import { post, ShopPaymentAPI } from '../src/services/api';
 import { useCart } from '../src/store/cart';
+import { encodeRouteParam } from '../src/shared/routeParams';
 import { C, F, R, UI } from '../src/shared/design';
 import { getCartItemQualityIssue, getInvalidCartItems } from '../src/shared/productQuality';
 import { FREE_DELIVERY_THRESHOLD, deliveryFeeFor } from '../src/shared/orderPricing';
@@ -51,6 +52,31 @@ export default function CheckoutScreen() {
   const [coupon, setCoupon] = useState<{ code: string; discount: number } | null>(null);
   const [couponChecking, setCouponChecking] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Дэлгүүр шууд төлбөр (өөрийн данс/QR) хүлээн авдаг эсэх; eseller-ийн QPay тохируулагдсан эсэх
+  const [payOptions, setPayOptions] = useState<{ shopName: string | null; direct: boolean; qpay: boolean } | null>(null);
+  const firstProductId = items[0]?.id;
+  useEffect(() => {
+    if (!firstProductId) return;
+    let cancelled = false;
+    ShopPaymentAPI.options(firstProductId)
+      .then((res: any) => {
+        if (cancelled || !res) return;
+        const opts = { shopName: res.shopName ?? null, direct: !!res.direct, qpay: !!res.qpay };
+        setPayOptions(opts);
+        if (opts.direct) setMethod('direct');
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [firstProductId]);
+  // eseller-ийн QPay тохируулаагүй (demo) бол дэлгүүр шууд төлбөртэй үед бусад аргыг нуух
+  const visibleMethods = [
+    ...(payOptions?.direct
+      ? [{ id: 'direct', label: `Дэлгүүрт шууд (${payOptions.shopName || 'данс / QR'})`, icon: 'storefront-outline' as const, color: C.store }]
+      : []),
+    ...(payOptions?.direct && !payOptions.qpay ? [] : PAYMENT_METHODS),
+  ];
   const [qpayData, setQpayData] = useState<any>(null);
   const [countdown, setCountdown] = useState(300);
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -131,6 +157,13 @@ export default function CheckoutScreen() {
         ...(coupon ? { couponCode: coupon.code } : {}),
       });
 
+      // Шууд төлбөр: дэлгүүрийн данс / QR захиалгын дэлгэрэнгүй дээр гарна
+      if (res?.direct && res?.orderId) {
+        clear();
+        router.replace(`/order/${encodeRouteParam(String(res.orderId))}` as any);
+        return;
+      }
+
       if (res?.isDemoMode) {
         clear();
         Alert.alert(
@@ -188,10 +221,21 @@ export default function CheckoutScreen() {
         <AppCard style={{ flexDirection: 'row', gap: R.sm, alignItems: 'flex-start', borderColor: C.success + '35', marginBottom: R.md }}>
           <Ionicons name="shield-checkmark-outline" size={21} color={C.success} />
           <View style={{ flex: 1 }}>
-            <Text style={{ ...F.small, color: C.success, fontWeight: '900' }}>Дундын дансны хамгаалалт</Text>
-            <Text style={{ ...F.tiny, color: C.textSub, marginTop: 2 }}>
-              Та бараагаа хүлээн авснаа баталгаажуулсны дараа (эсвэл хүргэгдсэнээс 72 цагийн дараа) төлбөр дэлгүүрт шилжинэ.
-            </Text>
+            {method === 'direct' ? (
+              <>
+                <Text style={{ ...F.small, color: C.success, fontWeight: '900' }}>Төлбөр дэлгүүрт шууд</Text>
+                <Text style={{ ...F.tiny, color: C.textSub, marginTop: 2 }}>
+                  Захиалгын дараа дэлгүүрийн данс эсвэл QPay QR гарна. Дэлгүүр төлбөрөө хүлээн авснаа баталгаажуулмагц захиалга баталгаажна.
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={{ ...F.small, color: C.success, fontWeight: '900' }}>Дундын дансны хамгаалалт</Text>
+                <Text style={{ ...F.tiny, color: C.textSub, marginTop: 2 }}>
+                  Та бараагаа хүлээн авснаа баталгаажуулсны дараа (эсвэл хүргэгдсэнээс 72 цагийн дараа) төлбөр дэлгүүрт шилжинэ.
+                </Text>
+              </>
+            )}
           </View>
         </AppCard>
 
@@ -296,7 +340,7 @@ export default function CheckoutScreen() {
 
         <Section title="Төлбөрийн арга">
           <View style={{ gap: R.sm }}>
-            {PAYMENT_METHODS.map((item) => {
+            {visibleMethods.map((item) => {
               const active = method === item.id;
               return (
                 <TouchableOpacity
@@ -479,6 +523,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function paymentLabel(method: string) {
+  if (method === 'direct') return 'Захиалаад дэлгүүрт';
   if (method === 'qpay') return 'QPay-ээр';
   if (method === 'socialpay') return 'SocialPay-ээр';
   return 'Картаар';
