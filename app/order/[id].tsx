@@ -199,6 +199,14 @@ export default function OrderDetailScreen() {
 
         {order.paymentMethod === 'direct' && rawStatus === 'pending' ? <DirectPaymentCard orderId={orderKey} /> : null}
 
+        {order.deliveryCode ? (
+          <AppCard style={styles.statusCard}>
+            <Text style={styles.sectionTitle}>Хүргэлтийн код</Text>
+            <Text style={{ fontSize: 30, fontWeight: '900', letterSpacing: 10, color: C.brand, marginTop: R.xs }}>{order.deliveryCode}</Text>
+            <Text style={styles.sectionSub}>Барааг хүлээн авахдаа жолоочид хэлнэ. Барааг авахаас өмнө хэлж болохгүй.</Text>
+          </AppCard>
+        ) : null}
+
         <AppCard style={styles.statusCard}>
         <View style={styles.sectionHeader}>
           <View>
