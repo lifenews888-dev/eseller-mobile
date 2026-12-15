@@ -172,6 +172,8 @@ api.interceptors.response.use(
     const message = data?.message || (typeof data?.error === 'string' ? data.error : undefined) || 'Сервертэй холбогдож чадсангүй';
     const wrapped = new Error(message) as ApiError;
     wrapped.status = err.response?.status;
+    // Сервер өгсөн алдааны код (жишээ: driver_not_approved) — дэлгэц тусгай төлөв харуулна
+    if (typeof data?.code === 'string') wrapped.code = data.code;
     // No response at all → network down / timeout / DNS. Preserve for
     // offline-queue heuristics in feature code without re-coupling to axios.
     wrapped.isOffline = !err.response;

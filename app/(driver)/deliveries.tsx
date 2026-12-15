@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
+import * as WebBrowser from 'expo-web-browser';
 import { get, post } from '../../src/services/api';
 import { LogoutButton } from '../../src/components/LogoutButton';
 import { encodeApiPathSegment } from '../../src/shared/apiPath';
@@ -63,11 +64,14 @@ export default function DriverDeliveriesScreen() {
     );
   };
 
-  const { data, isRefetching, refetch, isLoading } = useQuery<any>({
+  const { data, error, isRefetching, refetch, isLoading } = useQuery<any>({
     queryKey: ['driver-orders', tab],
     queryFn: () => get('/driver/orders', { type: tab }),
-    refetchInterval: isFocused ? 10000 : false,
+    // Админаар батлагдаагүй жолоочийг дахин дахин асуухгүй
+    retry: (count, e: any) => e?.code !== 'driver_not_approved' && count < 2,
+    refetchInterval: (q) => ((q.state.error as any)?.code === 'driver_not_approved' ? false : isFocused ? 10000 : false),
   });
+  const notApproved = (error as any)?.code === 'driver_not_approved';
 
   const accept = useMutation({
     mutationFn: (id: string) => post(`/driver/orders/${encodeApiPathSegment(id)}/accept`),
@@ -127,7 +131,11 @@ export default function DriverDeliveriesScreen() {
         })}
       </View>
 
-      {isLoading ? (
+      {notApproved ? (
+        <View style={[styles.emptyList, { paddingBottom: layout.screenBottom }]}>
+          <NotApprovedCard message={(error as any)?.message} onRetry={() => void refetch()} />
+        </View>
+      ) : isLoading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={C.driver} />
         </View>
@@ -165,6 +173,31 @@ export default function DriverDeliveriesScreen() {
         />
       )}
     </View>
+  );
+}
+
+/** Жолооч админаар батлагдаагүй — захиалга, худалдан авагчийн мэдээлэл харагдахгүй. Өргөдөл вэб дээр (Verify.MN утас баталгаажуулалттай). */
+function NotApprovedCard({ message, onRetry }: { message?: string; onRetry: () => void }) {
+  return (
+    <AppCard style={styles.emptyCard}>
+      <Ionicons name="shield-checkmark-outline" size={42} color={C.driver} />
+      <Text style={styles.emptyTitle}>Жолоочийн бүртгэл баталгаажаагүй</Text>
+      <Text style={styles.emptyText}>
+        {message || 'Өргөдлөө бөглөж админаар батлуулна уу.'}
+        {'\n'}Худалдан авагчдын утас, хаяг зөвхөн шалгагдсан жолоочид харагдана.
+      </Text>
+      <TouchableOpacity
+        activeOpacity={0.86}
+        onPress={() => void WebBrowser.openBrowserAsync('https://eseller.mn/become-driver').catch(() => {})}
+        style={[styles.acceptBtn, styles.gateBtn]}
+      >
+        <Ionicons name="document-text-outline" size={16} color={C.bgCard} />
+        <Text style={styles.acceptBtnText}>Өргөдөл бөглөх / төлөв харах</Text>
+      </TouchableOpacity>
+      <TouchableOpacity activeOpacity={0.86} onPress={onRetry} style={styles.retryBtn}>
+        <Text style={styles.retryText}>Батлагдсан бол дахин шалгах</Text>
+      </TouchableOpacity>
+    </AppCard>
   );
 }
 
@@ -218,6 +251,12 @@ function DeliveryCard({
       {buyer ? <InfoLine icon="person-outline" label={buyer.name || 'Хэрэглэгч'} /> : null}
       {buyer?.phone ? <InfoLine icon="call-outline" label={buyer.phone} /> : null}
       {order.deliveryAddress ? <InfoLine icon="location-outline" label={order.deliveryAddress} lines={2} /> : null}
+      {!order.deliveryAddress && order.delivery?.address?.district ? (
+        <InfoLine icon="location-outline" label={order.delivery.address.district} />
+      ) : null}
+      {order.masked ? (
+        <InfoLine icon="lock-closed-outline" label="Утас, бүтэн хаяг захиалгыг авсны дараа харагдана" lines={2} />
+      ) : null}
 
       <Text style={styles.items} numberOfLines={2}>
         {items.length
@@ -310,5 +349,8 @@ const styles = StyleSheet.create({
     marginTop: R.sm,
   },
   deliverBtn: { backgroundColor: C.secondary },
+  gateBtn: { alignSelf: 'stretch', marginTop: R.lg, paddingHorizontal: R.md },
+  retryBtn: { marginTop: R.sm, paddingVertical: R.xs },
+  retryText: { ...F.tiny, color: C.textMuted, fontWeight: '800' },
   acceptBtnText: { ...F.small, color: C.bgCard, fontWeight: '900' },
 });
