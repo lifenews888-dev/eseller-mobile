@@ -6,6 +6,7 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -84,7 +85,7 @@ export default function DriverDeliveriesScreen() {
   });
 
   const deliver = useMutation({
-    mutationFn: (id: string) => post(`/driver/orders/${encodeApiPathSegment(id)}/deliver`),
+    mutationFn: ({ id, code }: { id: string; code: string }) => post(`/driver/orders/${encodeApiPathSegment(id)}/deliver`, { code }),
     onSuccess: () => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       Alert.alert('Амжилттай', 'Хүргэлт амжилттай дууслаа.');
@@ -162,10 +163,14 @@ export default function DriverDeliveriesScreen() {
                   { text: 'Авах', onPress: () => accept.mutate(id) },
                 ]);
               }}
-              onDeliver={(id) => {
+              onDeliver={(id, code, needsCode) => {
+                if (needsCode && code.length !== 4) {
+                  Alert.alert('Хүргэлтийн код', 'Худалдан авагчаас 4 тэмдэгт кодыг асууж оруулна уу.');
+                  return;
+                }
                 Alert.alert('Хүргэлт дуусгах уу?', 'Хэрэглэгч захиалгаа хүлээн авсан уу?', [
                   { text: 'Болих', style: 'cancel' },
-                  { text: 'Тийм, хүргэлээ', onPress: () => deliver.mutate(id) },
+                  { text: 'Тийм, хүргэлээ', onPress: () => deliver.mutate({ id, code }) },
                 ]);
               }}
             />
@@ -233,8 +238,9 @@ function DeliveryCard({
   acceptPending: boolean;
   deliverPending: boolean;
   onAccept: (id: string) => void;
-  onDeliver: (id: string) => void;
+  onDeliver: (id: string, code: string, needsCode: boolean) => void;
 }) {
+  const [code, setCode] = useState('');
   const items: any[] = Array.isArray(order.items) ? order.items : [];
   const buyer = order.buyer;
   const shop = order.shop;
@@ -253,6 +259,25 @@ function DeliveryCard({
       {order.deliveryAddress ? <InfoLine icon="location-outline" label={order.deliveryAddress} lines={2} /> : null}
       {!order.deliveryAddress && order.delivery?.address?.district ? (
         <InfoLine icon="location-outline" label={order.delivery.address.district} />
+      ) : null}
+      {order.pay ? (
+        <InfoLine icon="cash-outline" label={`Хөлс ${money(order.pay.net)} (хүргэлт ${money(order.pay.fee)} − шимтгэл ${money(order.pay.commission)})${order.pay.fromShop ? ' · хүргэлтийн мөнгийг дэлгүүрээс авна' : ''}`} lines={2} />
+      ) : null}
+      {tab === 'mine' && order.needsCode ? (
+        <View style={styles.codeBox}>
+          <Text style={styles.codeLabel}>Худалдан авагчийн хүргэлтийн код</Text>
+          <TextInput
+            value={code}
+            onChangeText={(t) => setCode(t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4))}
+            placeholder="XXXX"
+            placeholderTextColor={C.textMuted}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={4}
+            style={styles.codeInput}
+          />
+          <Text style={styles.codeHint}>Барааг өгөхдөө асууна. Код зөв бол л хүргэсэн болно.</Text>
+        </View>
       ) : null}
       {order.masked ? (
         <InfoLine icon="lock-closed-outline" label="Утас, бүтэн хаяг захиалгыг авсны дараа харагдана" lines={2} />
@@ -277,7 +302,7 @@ function DeliveryCard({
       ) : (
         <TouchableOpacity
           activeOpacity={0.86}
-          onPress={() => onDeliver(id)}
+          onPress={() => onDeliver(id, code, !!order.needsCode)}
           disabled={deliverPending}
           style={[styles.acceptBtn, styles.deliverBtn]}
         >
@@ -349,6 +374,13 @@ const styles = StyleSheet.create({
     marginTop: R.sm,
   },
   deliverBtn: { backgroundColor: C.secondary },
+  codeBox: { marginTop: R.sm, gap: R.xs },
+  codeLabel: { ...F.tiny, color: C.textSub, fontWeight: '800' },
+  codeInput: {
+    minHeight: 46, borderWidth: 1, borderColor: C.border, borderRadius: UI.controlRadius,
+    backgroundColor: C.bg, color: C.text, fontSize: 22, fontWeight: '900', letterSpacing: 8, textAlign: 'center',
+  },
+  codeHint: { ...F.tiny, color: C.textMuted },
   gateBtn: { alignSelf: 'stretch', marginTop: R.lg, paddingHorizontal: R.md },
   retryBtn: { marginTop: R.sm, paddingVertical: R.xs },
   retryText: { ...F.tiny, color: C.textMuted, fontWeight: '800' },
